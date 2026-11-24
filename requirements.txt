@@ -4,6 +4,7 @@ scikit-learn
 matplotlib
 tqdm
 pyyaml
+pytest
 
 # Needed by the neural detectors (Albert, Anan, Bryan).
 # Daniel's stylometric detector and Raul's analysis do not need these.
