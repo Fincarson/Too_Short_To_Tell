@@ -1,0 +1,93 @@
+# Too Short To Tell
+
+Checking where AI text detectors stop being reliable on short text, and working out a minimum length you can actually trust them at.
+
+## Why
+
+Detectors get used to screen student work and to moderate posts online. They are wrong more often than people assume. A 2026 benchmark put the false positive rate between 15.6% and 30.6% across five popular tools, on writing that no AI touched.
+
+The thing is, those tools all get tested on long essays. A lot of what people write online is short. A comment, a reply, a two sentence answer on a discussion board.
+
+Some prior work has looked at text length, but it reports AUROC, which is a ranking score. It tells you the detector can sort AI text above human text. It does not tell you how many innocent people get flagged once somebody picks an actual cutoff and ships it.
+
+Turnitin will not score anything under 300 words and does not say why. DetectRL's numbers point to 60 or 80. We want to know which one is closer to right.
+
+## What we do
+
+Take human written text. Cut the same text down to 400, 200, 100, 50, 25 and 10 words. Run every detector at every length, using one threshold that we pick once and then freeze. Count how often each one wrongly says AI.
+
+Because it is the same text at every length, anything that changes is caused by length and nothing else.
+
+## Running it
+
+```bash
+git clone https://github.com/Fincarson/Too_Short_To_Tell.git
+cd Too_Short_To_Tell
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m src.build_dataset --demo
+python -m src.run_detector --detector stylometric
+python -m src.analyze
+```
+
+That runs on synthetic text, takes about a minute, and writes
+`results/figures/fpr_by_length.png`. Do this before you touch real data, so you
+know your environment works.
+
+## How the parts connect
+
+```
+data/processed/corpus.csv       built once by src/build_dataset.py, everyone reads it
+        |
+        v
+src/detectors/<yours>.py        you write one method: score(texts) -> list of floats
+        |
+        v                       src/run_detector.py does the file handling
+results/scores/<yours>.csv      text_id, length, detector, score
+        |
+        v
+src/analyze.py                  thresholds, curves, plots
+```
+
+If you are adding a detector, you only write `score()`. You do not touch the
+corpus, the split, the thresholds or the plots. Read `src/contract.py` first.
+
+## Who is doing what
+
+| Area | Owner | File |
+|---|---|---|
+| Repo, data pipeline, cutting | | `src/build_dataset.py` |
+| Fast-DetectGPT | | `src/detectors/fast_detectgpt.py` |
+| GLTR and Log-rank | | `src/detectors/gltr.py`, `log_rank.py` |
+| Fine-tuned RoBERTa | | `src/detectors/roberta_ft.py` |
+| Feature based detector | | `src/detectors/stylometric.py` |
+| Metrics, thresholds, figures | | `src/analyze.py` |
+
+## Results
+
+Filled in as we go. Full table lives in `results/fpr_by_length.csv`.
+
+| Detector | FPR at 400w | FPR at 100w | FPR at 25w | Safe minimum |
+|---|---|---|---|---|
+| | | | | |
+
+## Folders
+
+```
+data/        local only, not committed. Rebuild with src/build_dataset.py
+src/
+  contract.py        the two file formats everything uses. Read this first.
+  build_dataset.py   loads text and cuts it to each length
+  split.py           the shared train/calib/test split
+  run_detector.py    runs any detector, handles the file IO
+  analyze.py         thresholds, curves, plots
+  detectors/         one file per detector
+results/     scores and figures. These are committed.
+tests/       checks that the file formats are still correct
+```
+
+## Before you commit anything
+
+Read `CONTRIBUTING.md`. It is two pages and it covers the two rules that will
+break our results if anyone ignores them.

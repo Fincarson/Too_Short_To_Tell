@@ -1,0 +1,12 @@
+numpy
+pandas
+scikit-learn
+matplotlib
+tqdm
+pyyaml
+
+# Needed by the neural detectors (Albert, Anan, Bryan).
+# Daniel's stylometric detector and Raul's analysis do not need these.
+torch
+transformers
+datasets

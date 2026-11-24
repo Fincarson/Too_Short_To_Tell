@@ -1,0 +1,34 @@
+# Data: never commit. Rebuild with python -m src.build_dataset
+data/raw/*
+data/processed/*
+!data/**/.gitkeep
+!data/README.md
+
+# Model checkpoints
+results/models/
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+
+# Scores ARE committed (they are small and they are the result).
+# Figures are committed too.
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Secrets
+.env
