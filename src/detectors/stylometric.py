@@ -7,8 +7,9 @@ Features 1-6 are the original set. Features 7-9 were added for Issue 5 and are
 chosen to stay stable as the text gets shorter. Plain type-token ratio rises
 from about 0.45 at 400 words to about 0.95 at 10 words for the SAME text,
 so a model trained at 400 words sees it as a different kind of text at 10.
-The new features are rates or fixed-window measures, so their expected value
-does not depend on how long the text is.
+The new features are rates or fixed-window measures, so they drift far less
+with length than TTR does: at most 0.53 std from 400 to 10 words, against
+5.93 for TTR (see results/stylometric_drift.csv).
 """
 import re
 from typing import List, Sequence
