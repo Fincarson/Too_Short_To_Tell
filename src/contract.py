@@ -23,7 +23,16 @@ otherwise Raul's thresholds are backwards and nobody notices until December.
 
 LENGTHS = [400, 200, 100, 50, 25, 10]
 
+# How a long text is cut down to a target length. "head" is what the main
+# experiment uses. The other two exist so we can show the collapse is caused
+# by length and not by the way we cut. See src/truncate.py.
+TRUNCATIONS = ["head", "mid", "sentence"]
+
 CORPUS_COLUMNS = ["text_id", "source", "label", "length", "n_words", "text"]
+# The robustness file is the same plus "method". It is a SEPARATE file, so
+# the main corpus and the main score files keep exactly the shape above.
+TRUNC_CORPUS_COLUMNS = ["text_id", "source", "label", "length", "method",
+                        "n_words", "text"]
 SCORE_COLUMNS = ["text_id", "length", "detector", "score"]
 
 LABEL_HUMAN = 0

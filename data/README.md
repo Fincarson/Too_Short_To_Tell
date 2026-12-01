@@ -28,6 +28,40 @@ throws most of M4 away, which is fine. We keep 3,000 per label, set by
 
 Cite the original M4 paper (EACL 2024), not the HuggingFace mirror.
 
+## The truncation robustness file
+
+The main corpus always keeps the FIRST n words, so a short sample is always a
+document's opening and usually chopped mid sentence. A TA pointed out that
+this is a confound: the detector might fail because the text is short, or
+because it is an opening fragment.
+
+`corpus_truncation.csv` is a separate, smaller file that cuts the same texts
+three ways so we can tell those apart.
+
+```
+python -m src.build_dataset --source m4 --truncation-check
+python -m src.experiments.truncation_check --detector stylometric
+```
+
+| Method | What it keeps |
+|---|---|
+| head | the first n words, what the main corpus uses |
+| mid | a random run of n words from the middle, skipping the first and last 10% |
+| sentence | whole sentences until it reaches n words, never a half sentence |
+
+It uses 1000 texts per label rather than 3000, because three methods triples
+the rows and a robustness check does not need the headline sample size.
+
+`sentence` cannot hit small targets exactly. One sentence is usually 15 to 25
+words, so a target of 10 overshoots. That is why the corpus records `n_words`
+separately from `length`, and the script prints the median words actually
+kept so it can go in the report. Overshoot is capped at twice the target, and
+text with no usable sentence breaks falls back to a word cut.
+
+This file is separate on purpose. `corpus.csv` and the five score files keep
+exactly the shape they already had, so nobody's in-flight detector work is
+disturbed.
+
 ## Other datasets, if we have time
 
 | Name | What | Where | Status |

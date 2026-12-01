@@ -3,6 +3,12 @@
     python -m src.build_dataset --demo          # 200 texts, no download, for smoke tests
     python -m src.build_dataset --source m4     # the real thing
 
+    python -m src.build_dataset --source m4 --truncation-check
+        Writes a SECOND, separate file, data/processed/corpus_truncation.csv,
+        with every text cut three different ways (head, mid, sentence).
+        corpus.csv is not touched, so nobody's in-flight work is disturbed.
+        See src/truncate.py for why this exists.
+
 Cutting is by WHITESPACE WORDS, not tokens. Different detectors use different
 tokenizers, so "100 tokens" would not be the same text across detectors and the
 comparison would be meaningless. Words are the same for everyone.
@@ -13,31 +19,44 @@ import random
 
 import pandas as pd
 
-from src.contract import CORPUS_COLUMNS, LENGTHS, LABEL_HUMAN, LABEL_MACHINE
-from src.paths import CORPUS, RAW
+from src.contract import (CORPUS_COLUMNS, LENGTHS, LABEL_HUMAN, LABEL_MACHINE,
+                          TRUNCATIONS, TRUNC_CORPUS_COLUMNS)
+from src.paths import CORPUS, RAW, TRUNC_CORPUS
+from src.truncate import apply as truncate
+
+# How many texts per label in the robustness file. Smaller than the main
+# corpus because three methods triples the rows, and a robustness check does
+# not need the same sample size as the headline result.
+TRUNC_PER_LABEL = 1000
 
 
 def cut(text: str, n_words: int) -> str:
     return " ".join(text.split()[:n_words])
 
 
-def expand(records):
-    """One record per (text, length). Same text_id across all lengths."""
+def expand(records, methods=("head",)):
+    """One record per (text, length, method). Same text_id across all of them.
+
+    With the default one method this is exactly what it always was, so the
+    main corpus is unchanged.
+    """
     rows = []
     for rec in records:
         full = rec["text"].split()
         for L in LENGTHS:
             if len(full) < L:
                 continue          # skip lengths the source text cannot fill
-            cut_text = " ".join(full[:L])
-            rows.append({
-                "text_id": rec["text_id"],
-                "source": rec["source"],
-                "label": rec["label"],
-                "length": L,
-                "n_words": len(cut_text.split()),
-                "text": cut_text,
-            })
+            for m in methods:
+                cut_text = truncate(m, rec["text"], L, rec["text_id"])
+                rows.append({
+                    "text_id": rec["text_id"],
+                    "source": rec["source"],
+                    "label": rec["label"],
+                    "length": L,
+                    "method": m,
+                    "n_words": len(cut_text.split()),
+                    "text": cut_text,
+                })
     return rows
 
 
@@ -53,6 +72,12 @@ def load_demo(n=200, seed=0):
         is_machine = i % 2
         pool = machine_bits if is_machine else human_bits
         words = [rng.choice(pool) for _ in range(450)]
+        # full stops every 8 to 18 words, so sentence truncation has
+        # something to work with in the smoke test
+        i_w = rng.randint(8, 18)
+        while i_w < len(words):
+            words[i_w] = words[i_w] + "."
+            i_w += rng.randint(8, 18)
         recs.append({
             "text_id": f"demo_{i:04d}",
             "source": "demo",
@@ -142,6 +167,8 @@ def main():
     ap.add_argument("--source", default="demo", choices=sorted(LOADERS))
     ap.add_argument("--demo", action="store_true", help="shorthand for --source demo")
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--truncation-check", action="store_true",
+                    help="write the separate 3-method robustness file instead")
     args = ap.parse_args()
 
     source = "demo" if args.demo else args.source
@@ -149,13 +176,35 @@ def main():
     if args.limit:
         records = records[: args.limit]
 
-    rows = expand(records)
-    df = pd.DataFrame(rows, columns=CORPUS_COLUMNS)
-    df.to_csv(CORPUS, index=False, quoting=csv.QUOTE_MINIMAL)
+    if args.truncation_check:
+        # Fewer texts, because three methods triples the rows.
+        per_label = {}
+        keep = []
+        for r in records:
+            n = per_label.get(r["label"], 0)
+            if n < TRUNC_PER_LABEL:
+                keep.append(r)
+                per_label[r["label"]] = n + 1
+        rows = expand(keep, methods=TRUNCATIONS)
+        df = pd.DataFrame(rows, columns=TRUNC_CORPUS_COLUMNS)
+        path = TRUNC_CORPUS
+        group = ["length", "method"]
+    else:
+        rows = expand(records, methods=("head",))
+        df = pd.DataFrame(rows, columns=CORPUS_COLUMNS)
+        path = CORPUS
+        group = ["length", "label"]
 
-    print(f"wrote {CORPUS}")
+    df.to_csv(path, index=False, quoting=csv.QUOTE_MINIMAL)
+
+    print(f"wrote {path}")
     print(f"  {df['text_id'].nunique()} source texts -> {len(df)} rows")
-    print(df.groupby(["length", "label"]).size().unstack(fill_value=0))
+    print(df.groupby(group).size().unstack(fill_value=0))
+
+    if args.truncation_check:
+        print("\nmedian words actually kept, by method:")
+        print(df.pivot_table(index="method", columns="length",
+                             values="n_words", aggfunc="median")[LENGTHS])
 
 
 if __name__ == "__main__":
