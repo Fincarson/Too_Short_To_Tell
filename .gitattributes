@@ -1,0 +1,9 @@
+# Keep line endings consistent. Without this, a file saved by a Windows
+# editor comes back as 250 changed lines that are not changes at all, and
+# the real edits get buried.
+* text=auto eol=lf
+
+# Binary, never touch
+*.png binary
+*.pdf binary
+*.pptx binary
