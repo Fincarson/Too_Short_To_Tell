@@ -12,13 +12,78 @@ from typing import List, Sequence
 
 from .base import Detector
 
+import math
+from typing import List, Sequence
+
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from .base import Detector
+
+
+def curvature(logits: torch.Tensor, labels: torch.Tensor) -> float:
+    """Normalized discrepancy for one text.
+
+    logits: (n_tokens, vocab_size), logits[i] predicts labels[i]
+    labels: (n_tokens,), the token ids that actually appear
+    """
+    logp = torch.log_softmax(logits.double(), dim=-1)
+    p = logp.exp()
+
+    # log-probability of each token that was really written
+    observed = logp.gather(-1, labels.unsqueeze(-1)).squeeze(-1)
+    # mean and variance of log p(x~) when x~ is drawn from p, computed exactly
+    mean = (p * logp).sum(dim=-1)
+    var = (p * logp.square()).sum(dim=-1) - mean.square()
+
+    total_var = var.sum().item()
+    if not total_var > 0:  # also catches NaN
+        raise ValueError("cannot score: variance is zero or not finite")
+    return (observed - mean).sum().item() / math.sqrt(total_var)
+
 
 class FastDetectGPT(Detector):
     name = "fast_detectgpt"
     needs_fit = False
 
-    def __init__(self):
-        pass
+    def __init__(self, model_name: str = "gpt2", device: str = None):
+        # For the later run: model_name="EleutherAI/gpt-neo-1.3B"
+        self.model_name = model_name
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self._tokenizer = None
+        self._model = None
 
+    def _load(self) -> None:
+        """Load on first use, so importing this file stays cheap."""
+        if self._model is not None:
+            return
+        self._tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        model = AutoModelForCausalLM.from_pretrained(self.model_name)
+        self._model = model.to(self.device).eval()
+
+    @torch.no_grad()
     def score(self, texts: Sequence[str]) -> List[float]:
-        raise NotImplementedError("TODO(Albert)")
+        self._load()
+        max_len = self._model.config.max_position_embeddings
+        scores = []
+        # One text at a time: no padding, so short texts cannot be
+        # affected by whatever else is in the batch.
+        for i, text in enumerate(texts):
+            ids = self._tokenizer(
+                text, return_tensors="pt", truncation=True, max_length=max_len
+            ).input_ids.to(self.device)
+
+            # The first token has no context, so we need at least two.
+            # contract.check_scores rejects NaN, and a made-up number such as
+            # 0.0 would be counted as a real judgement, so stop here instead.
+            if ids.shape[1] < 2:
+                raise ValueError(f"text {i} has fewer than 2 tokens: {text!r}")
+
+            # Position i predicts token i+1: drop last logit, first label.
+            logits = self._model(ids).logits[0, :-1]
+            labels = ids[0, 1:]
+            scores.append(curvature(logits, labels))
+
+            if (i + 1) % 500 == 0:
+                print(f"  {self.name}: {i + 1}/{len(texts)}", flush=True)
+        return scores
