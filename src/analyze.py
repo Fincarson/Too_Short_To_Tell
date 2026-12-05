@@ -10,6 +10,11 @@ tune the effect away and the curve comes out flat by construction.
 The calib split is text the detector was never fitted on. See src/split.py.
 A threshold picked on a detector's own training data comes out far too low
 and the false positive rate is meaningless.
+
+Outputs:
+    results/fpr_by_length.csv         one row per detector x length
+    results/summary_by_detector.csv   safe / usable minimum length, AUROC < 0.7 length
+    results/figures/fpr_by_length.png two panels: FPR and AUROC by length
 """
 import numpy as np
 import pandas as pd
@@ -23,11 +28,89 @@ from src.paths import FIGURES, RESULTS, SCORES
 from src.split import load_corpus_with_split
 
 TARGET_FPR = 0.05     # the operating point we calibrate to at full length
+AUROC_FLOOR = 0.7     # below this we say the detector can no longer tell them apart
 
 
 def pick_threshold(human_scores: np.ndarray, target_fpr: float = TARGET_FPR) -> float:
     """Smallest cutoff whose false positive rate on calibration humans <= target."""
     return float(np.quantile(human_scores, 1.0 - target_fpr))
+
+
+def safe_min_length(g: pd.DataFrame, target_fpr: float = TARGET_FPR):
+    """Shortest length where the false positive rate is still acceptable.
+
+    Walks down from full length and stops at the first length whose FPR is
+    above the target, so a lucky dip further down does not count as safe.
+    Returns None if even full length fails.
+    """
+    safe = None
+    for _, r in g.sort_values("length", ascending=False).iterrows():
+        if r.fpr > target_fpr:
+            break
+        safe = int(r.length)
+    return safe
+
+
+def usable_min_length(g: pd.DataFrame, target_fpr: float = TARGET_FPR,
+                      floor: float = AUROC_FLOOR):
+    """Shortest length where the detector is still both safe AND working:
+    FPR <= target and AUROC >= floor.
+
+    safe_min_length alone can be misleading: a detector that stops flagging
+    anything on short text gets FPR 0% (and TPR 0%) and looks "safe". Requiring
+    AUROC >= floor rules that out. Walks down from full length and stops at the
+    first length that fails either condition. Returns None if full length fails.
+    """
+    usable = None
+    for _, r in g.sort_values("length", ascending=False).iterrows():
+        if r.fpr > target_fpr or not (r.auroc >= floor):
+            break
+        usable = int(r.length)
+    return usable
+
+
+def auroc_drop_length(g: pd.DataFrame, floor: float = AUROC_FLOOR):
+    """Length where AUROC first drops below the floor, walking down from full
+    length. Returns None if it never drops below."""
+    below = g[g.auroc < floor]
+    return int(below.length.max()) if len(below) else None
+
+
+def summarize(res: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for name, g in res.groupby("detector"):
+        rows.append({
+            "detector": name,
+            "threshold": round(float(g.threshold.iloc[0]), 4),
+            "auroc_at_full_length": round(float(g.loc[g.length.idxmax(), "auroc"]), 3),
+            "safe_min_length": safe_min_length(g),
+            "usable_min_length": usable_min_length(g),
+            "auroc_below_0.7_at": auroc_drop_length(g),
+        })
+    return pd.DataFrame(rows, dtype=object)
+
+
+def readme_table(summary: pd.DataFrame, res: pd.DataFrame) -> str:
+    """The README results table, in the same columns the README uses."""
+    fpr = res.pivot(index="detector", columns="length", values="fpr")
+    pct = lambda d, L: f"{fpr.loc[d, L]:.1%}" if L in fpr.columns and pd.notna(fpr.loc[d, L]) else "n/a"
+    words = lambda v, missing: missing if v is None or pd.isna(v) else f"{int(v)} words"
+    lines = [
+        "| Detector | FPR at 400w | FPR at 100w | FPR at 25w "
+        f"| Safe minimum (FPR <= {TARGET_FPR:.0%}) "
+        f"| Usable minimum (FPR <= {TARGET_FPR:.0%} and AUROC >= {AUROC_FLOOR}) "
+        f"| AUROC < {AUROC_FLOOR} at |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for _, r in summary.iterrows():
+        d = r.detector
+        lines.append(
+            f"| {d} | {pct(d, 400)} | {pct(d, 100)} | {pct(d, 25)} "
+            f"| {words(r.safe_min_length, 'none')} "
+            f"| {words(r.usable_min_length, 'none')} "
+            f"| {words(r['auroc_below_0.7_at'], 'never')} |"
+        )
+    return "\n".join(lines)
 
 
 def analyze():
@@ -78,11 +161,24 @@ def analyze():
                 "auroc": auroc,
             })
 
+    if not rows:
+        raise SystemExit(
+            "every detector was skipped. The score files probably do not match "
+            "data/processed/corpus.csv. Rebuild it with: python -m src.build_dataset --source m4"
+        )
+
     res = pd.DataFrame(rows).sort_values(["detector", "length"], ascending=[True, False])
     out = RESULTS / "fpr_by_length.csv"
     res.to_csv(out, index=False)
     print(f"\nwrote {out}")
     print(res.to_string(index=False))
+
+    summary = summarize(res)
+    sout = RESULTS / "summary_by_detector.csv"
+    summary.to_csv(sout, index=False)
+    print(f"\nwrote {sout}")
+    print("\nREADME results table (paste this in):\n")
+    print(readme_table(summary, res))
 
     # Two panels, because a detector can fail in two opposite ways and one
     # panel only shows one of them. Left: does it wrongly flag humans?
@@ -99,6 +195,8 @@ def analyze():
     ax1.set_ylabel("false positive rate (%)")
     ax1.set_title("Humans wrongly flagged as AI")
 
+    ax2.axhline(AUROC_FLOOR, ls=":", lw=1, color="firebrick",
+                label=f"usable cutoff ({AUROC_FLOOR})")
     ax2.axhline(0.5, ls="--", lw=1, color="grey", label="random guessing")
     ax2.set_ylabel("AUROC")
     ax2.set_ylim(0.4, 1.02)
@@ -108,6 +206,7 @@ def analyze():
         ax.set_xscale("log")
         ax.set_xticks(LENGTHS)
         ax.set_xticklabels(LENGTHS)
+        ax.minorticks_off()
         ax.invert_xaxis()
         ax.set_xlabel("text length (words)")
         ax.legend(fontsize=8)
