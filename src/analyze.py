@@ -13,7 +13,7 @@ and the false positive rate is meaningless.
 
 Outputs:
     results/fpr_by_length.csv         one row per detector x length
-    results/summary_by_detector.csv   safe minimum length, AUROC < 0.7 length
+    results/summary_by_detector.csv   safe / usable minimum length, AUROC < 0.7 length
     results/figures/fpr_by_length.png two panels: FPR and AUROC by length
 """
 import numpy as np
@@ -51,15 +51,29 @@ def safe_min_length(g: pd.DataFrame, target_fpr: float = TARGET_FPR):
     return safe
 
 
+def usable_min_length(g: pd.DataFrame, target_fpr: float = TARGET_FPR,
+                      floor: float = AUROC_FLOOR):
+    """Shortest length where the detector is still both safe AND working:
+    FPR <= target and AUROC >= floor.
+
+    safe_min_length alone can be misleading: a detector that stops flagging
+    anything on short text gets FPR 0% (and TPR 0%) and looks "safe". Requiring
+    AUROC >= floor rules that out. Walks down from full length and stops at the
+    first length that fails either condition. Returns None if full length fails.
+    """
+    usable = None
+    for _, r in g.sort_values("length", ascending=False).iterrows():
+        if r.fpr > target_fpr or not (r.auroc >= floor):
+            break
+        usable = int(r.length)
+    return usable
+
+
 def auroc_drop_length(g: pd.DataFrame, floor: float = AUROC_FLOOR):
     """Length where AUROC first drops below the floor, walking down from full
     length. Returns None if it never drops below."""
     below = g[g.auroc < floor]
     return int(below.length.max()) if len(below) else None
-
-
-def _fmt(v, missing: str) -> str:
-    return missing if v is None or pd.isna(v) else str(int(v))
 
 
 def summarize(res: pd.DataFrame) -> pd.DataFrame:
@@ -70,24 +84,33 @@ def summarize(res: pd.DataFrame) -> pd.DataFrame:
             "threshold": round(float(g.threshold.iloc[0]), 4),
             "auroc_at_full_length": round(float(g.loc[g.length.idxmax(), "auroc"]), 3),
             "safe_min_length": safe_min_length(g),
+            "usable_min_length": usable_min_length(g),
             "auroc_below_0.7_at": auroc_drop_length(g),
         })
     return pd.DataFrame(rows, dtype=object)
 
 
-def readme_table(summary: pd.DataFrame) -> str:
+def readme_table(summary: pd.DataFrame, res: pd.DataFrame) -> str:
+    """The README results table, in the same columns the README uses."""
+    fpr = res.pivot(index="detector", columns="length", values="fpr")
+    pct = lambda d, L: f"{fpr.loc[d, L]:.1%}" if L in fpr.columns and pd.notna(fpr.loc[d, L]) else "n/a"
+    words = lambda v, missing: missing if v is None or pd.isna(v) else f"{int(v)} words"
     lines = [
-        f"| Detector | Threshold (frozen at {max(LENGTHS)} words) | AUROC at {max(LENGTHS)} words "
-        f"| Safe minimum length (FPR <= {TARGET_FPR:.0%}) | AUROC drops below {AUROC_FLOOR} at |",
-        "|---|---|---|---|---|",
+        "| Detector | FPR at 400w | FPR at 100w | FPR at 25w "
+        f"| Safe minimum (FPR <= {TARGET_FPR:.0%}) "
+        f"| Usable minimum (FPR <= {TARGET_FPR:.0%} and AUROC >= {AUROC_FLOOR}) "
+        f"| AUROC < {AUROC_FLOOR} at |",
+        "|---|---|---|---|---|---|---|",
     ]
     for _, r in summary.iterrows():
+        d = r.detector
         lines.append(
-            f"| {r.detector} | {r.threshold} | {r.auroc_at_full_length} "
-            f"| {_fmt(r.safe_min_length, 'none')} words "
-            f"| {_fmt(r['auroc_below_0.7_at'], 'never')} words |"
+            f"| {d} | {pct(d, 400)} | {pct(d, 100)} | {pct(d, 25)} "
+            f"| {words(r.safe_min_length, 'none')} "
+            f"| {words(r.usable_min_length, 'none')} "
+            f"| {words(r['auroc_below_0.7_at'], 'never')} |"
         )
-    return "\n".join(lines).replace("| none words |", "| none |").replace("| never words |", "| never |")
+    return "\n".join(lines)
 
 
 def analyze():
@@ -155,7 +178,7 @@ def analyze():
     summary.to_csv(sout, index=False)
     print(f"\nwrote {sout}")
     print("\nREADME results table (paste this in):\n")
-    print(readme_table(summary))
+    print(readme_table(summary, res))
 
     # Two panels, because a detector can fail in two opposite ways and one
     # panel only shows one of them. Left: does it wrongly flag humans?
