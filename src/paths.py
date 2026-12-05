@@ -6,6 +6,7 @@ DATA = ROOT / "data"
 RAW = DATA / "raw"
 PROCESSED = DATA / "processed"
 CORPUS = PROCESSED / "corpus.csv"          # the one shared input
+TRUNC_CORPUS = PROCESSED / "corpus_truncation.csv"   # robustness check only
 RESULTS = ROOT / "results"
 SCORES = RESULTS / "scores"                # one csv per detector
 FIGURES = RESULTS / "figures"

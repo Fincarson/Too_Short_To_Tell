@@ -13,7 +13,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pandas scikit-learn matplotlib pytest
+      - run: pip install numpy pandas scikit-learn matplotlib pytest transformers
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m src.build_dataset --demo
       - run: python -m src.run_detector --detector stylometric
       - run: python -m src.analyze
