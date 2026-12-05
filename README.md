@@ -68,26 +68,25 @@ corpus, the split, the thresholds or the plots. Read `src/contract.py` first.
 
 Filled in as we go. Full table lives in `results/fpr_by_length.csv`.
 
-| Detector | FPR at 400w | FPR at 100w | FPR at 25w | Safe minimum | AUROC < 0.7 at |
-|---|---|---|---|---|---|
-| fast_detectgpt | 3.3% | 0.0% | 0.0% | 10 words | 25 words |
-| gltr | 4.1% | 5.3% | 5.6% | 200 words | 50 words |
-| log_rank | 2.7% | 2.8% | 2.8% | 10 words | 25 words |
-| roberta_ft | 5.3% | 21.3% | 22.4% | none | 10 words |
-| stylometric | 4.1% | 0.0% | 0.0% | 10 words | 100 words |
+| Detector | FPR at 400w | FPR at 100w | FPR at 25w | Safe minimum (FPR <= 5%) | Usable minimum (FPR <= 5% and AUROC >= 0.7) | AUROC < 0.7 at |
+|---|---|---|---|---|---|---|
+| fast_detectgpt | 3.3% | 0.0% | 0.0% | 10 words | 50 words | 25 words |
+| gltr | 4.1% | 5.3% | 5.6% | 200 words | 200 words | 50 words |
+| log_rank | 2.7% | 2.8% | 2.8% | 10 words | 50 words | 25 words |
+| roberta_ft | 5.3% | 21.3% | 22.4% | none | none | 10 words |
+| stylometric | 4.1% | 0.0% | 0.0% | 10 words | 200 words | 100 words |
 
 Thresholds are picked once on the calib split at 400 words (target FPR 5%) and
-frozen. "Safe minimum" is the shortest length where FPR is still <= 5%.
+frozen. "Safe minimum" only checks FPR <= 5%. "Usable minimum" also requires
+AUROC >= 0.7, and is the length we recommend.
 
+- Safe minimum alone is misleading: fast_detectgpt, log_rank and stylometric
+  reach 0% FPR on very short text because they stop flagging anything (TPR 0),
+  not because they are accurate. Usable minimum rules that out.
 - roberta_ft is the clearest failure: FPR rises from 5.3% at 400 words to
   21-27% at 100 words and below, in the same range as the 15.6-30.6% reported
   for commercial tools. It is slightly over target even at 400 words.
-- gltr goes over 5% from 100 words down.
-- fast_detectgpt and stylometric look "safe" down to 10 words only because their
-  scores stop reaching the threshold, so they flag almost nothing (TPR near 0).
-  AUROC shows they can barely tell human from AI there.
-- log_rank keeps FPR flat (~3%) at every length, but its AUROC still drops below
-  0.7 at 25 words, so it stays cautious while losing the ability to tell them apart.
+- gltr goes over 5% FPR from 100 words down.
 ## Folders
 
 ```
