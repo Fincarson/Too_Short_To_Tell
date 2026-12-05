@@ -10,6 +10,11 @@ tune the effect away and the curve comes out flat by construction.
 The calib split is text the detector was never fitted on. See src/split.py.
 A threshold picked on a detector's own training data comes out far too low
 and the false positive rate is meaningless.
+
+Outputs:
+    results/fpr_by_length.csv         one row per detector x length
+    results/summary_by_detector.csv   safe minimum length, AUROC < 0.7 length
+    results/figures/fpr_by_length.png two panels: FPR and AUROC by length
 """
 import numpy as np
 import pandas as pd
@@ -23,11 +28,66 @@ from src.paths import FIGURES, RESULTS, SCORES
 from src.split import load_corpus_with_split
 
 TARGET_FPR = 0.05     # the operating point we calibrate to at full length
+AUROC_FLOOR = 0.7     # below this we say the detector can no longer tell them apart
 
 
 def pick_threshold(human_scores: np.ndarray, target_fpr: float = TARGET_FPR) -> float:
     """Smallest cutoff whose false positive rate on calibration humans <= target."""
     return float(np.quantile(human_scores, 1.0 - target_fpr))
+
+
+def safe_min_length(g: pd.DataFrame, target_fpr: float = TARGET_FPR):
+    """Shortest length where the false positive rate is still acceptable.
+
+    Walks down from full length and stops at the first length whose FPR is
+    above the target, so a lucky dip further down does not count as safe.
+    Returns None if even full length fails.
+    """
+    safe = None
+    for _, r in g.sort_values("length", ascending=False).iterrows():
+        if r.fpr > target_fpr:
+            break
+        safe = int(r.length)
+    return safe
+
+
+def auroc_drop_length(g: pd.DataFrame, floor: float = AUROC_FLOOR):
+    """Length where AUROC first drops below the floor, walking down from full
+    length. Returns None if it never drops below."""
+    below = g[g.auroc < floor]
+    return int(below.length.max()) if len(below) else None
+
+
+def _fmt(v, missing: str) -> str:
+    return missing if v is None or pd.isna(v) else str(int(v))
+
+
+def summarize(res: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for name, g in res.groupby("detector"):
+        rows.append({
+            "detector": name,
+            "threshold": round(float(g.threshold.iloc[0]), 4),
+            "auroc_at_full_length": round(float(g.loc[g.length.idxmax(), "auroc"]), 3),
+            "safe_min_length": safe_min_length(g),
+            "auroc_below_0.7_at": auroc_drop_length(g),
+        })
+    return pd.DataFrame(rows, dtype=object)
+
+
+def readme_table(summary: pd.DataFrame) -> str:
+    lines = [
+        f"| Detector | Threshold (frozen at {max(LENGTHS)} words) | AUROC at {max(LENGTHS)} words "
+        f"| Safe minimum length (FPR <= {TARGET_FPR:.0%}) | AUROC drops below {AUROC_FLOOR} at |",
+        "|---|---|---|---|---|",
+    ]
+    for _, r in summary.iterrows():
+        lines.append(
+            f"| {r.detector} | {r.threshold} | {r.auroc_at_full_length} "
+            f"| {_fmt(r.safe_min_length, 'none')} words "
+            f"| {_fmt(r['auroc_below_0.7_at'], 'never')} words |"
+        )
+    return "\n".join(lines).replace("| none words |", "| none |").replace("| never words |", "| never |")
 
 
 def analyze():
@@ -78,11 +138,24 @@ def analyze():
                 "auroc": auroc,
             })
 
+    if not rows:
+        raise SystemExit(
+            "every detector was skipped. The score files probably do not match "
+            "data/processed/corpus.csv. Rebuild it with: python -m src.build_dataset --source m4"
+        )
+
     res = pd.DataFrame(rows).sort_values(["detector", "length"], ascending=[True, False])
     out = RESULTS / "fpr_by_length.csv"
     res.to_csv(out, index=False)
     print(f"\nwrote {out}")
     print(res.to_string(index=False))
+
+    summary = summarize(res)
+    sout = RESULTS / "summary_by_detector.csv"
+    summary.to_csv(sout, index=False)
+    print(f"\nwrote {sout}")
+    print("\nREADME results table (paste this in):\n")
+    print(readme_table(summary))
 
     # Two panels, because a detector can fail in two opposite ways and one
     # panel only shows one of them. Left: does it wrongly flag humans?
@@ -99,6 +172,8 @@ def analyze():
     ax1.set_ylabel("false positive rate (%)")
     ax1.set_title("Humans wrongly flagged as AI")
 
+    ax2.axhline(AUROC_FLOOR, ls=":", lw=1, color="firebrick",
+                label=f"usable cutoff ({AUROC_FLOOR})")
     ax2.axhline(0.5, ls="--", lw=1, color="grey", label="random guessing")
     ax2.set_ylabel("AUROC")
     ax2.set_ylim(0.4, 1.02)
@@ -108,6 +183,7 @@ def analyze():
         ax.set_xscale("log")
         ax.set_xticks(LENGTHS)
         ax.set_xticklabels(LENGTHS)
+        ax.minorticks_off()
         ax.invert_xaxis()
         ax.set_xlabel("text length (words)")
         ax.legend(fontsize=8)
