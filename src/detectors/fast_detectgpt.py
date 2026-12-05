@@ -8,30 +8,44 @@ Reference: Bao et al., Fast-DetectGPT (ICLR 2024), https://github.com/baoguangsh
 Use GPT-2 as the scoring model first (small and fast). Move to GPT-Neo-1.3B
 only once the pipeline works end to end.
 """
+
 from typing import List, Sequence
 
+# Importing the base class that standardizes 
+# how detectors are structured in our project.
 from .base import Detector
 
 import math
-from typing import List, Sequence
-
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from .base import Detector
-
+# Importing Hugging Face tools to convert raw text 
+# into numerical token IDs and run a causal language model
+# (like GPT-2) to predict next-word probabilities.
+from transformers import AutoModelForCausalLM, AutoTokenizer 
 
 def curvature(logits: torch.Tensor, labels: torch.Tensor) -> float:
-    """Normalized discrepancy for one text.
-
-    logits: (n_tokens, vocab_size), logits[i] predicts labels[i]
-    labels: (n_tokens,), the token ids that actually appear
     """
-    logp = torch.log_softmax(logits.double(), dim=-1)
+    The function calculates the normalized discrepancy (z-score) 
+    for one piece of text.
+
+    - `logits`: (n_tokens, vocab_size), 
+        the model's raw prediction scores for every vocabulary,
+        logits[i] predicts labels[i]
+
+    - `labels`: (n_tokens,), the token IDs that actually appear
+        in the text.
+    """
+
+    # Converting raw logits into log-probabilities (log p) 
+    # across the vocabulary dimension (dim=-1).
+    logp = torch.log_softmax(logits.double(), dim=-1) # Use `.double()` to prevent rounding errors during variance math.
+    
+    # Obtain standard probabilities
     p = logp.exp()
 
     # log-probability of each token that was really written
     observed = logp.gather(-1, labels.unsqueeze(-1)).squeeze(-1)
+
     # mean and variance of log p(x~) when x~ is drawn from p, computed exactly
     mean = (p * logp).sum(dim=-1)
     var = (p * logp.square()).sum(dim=-1) - mean.square()
@@ -39,6 +53,13 @@ def curvature(logits: torch.Tensor, labels: torch.Tensor) -> float:
     total_var = var.sum().item()
     if not total_var > 0:  # also catches NaN
         raise ValueError("cannot score: variance is zero or not finite")
+
+    # Computing the final z-score:
+    # Σ( {Observed} - {Expected} ) / sqrt({Total_Variance})
+    # 
+    # If the observed words have much higher probabilities then expected
+    # on average, this score would be large and positive.
+    # (Indicating AI text.)
     return (observed - mean).sum().item() / math.sqrt(total_var)
 
 
@@ -64,7 +85,11 @@ class FastDetectGPT(Detector):
     @torch.no_grad()
     def score(self, texts: Sequence[str]) -> List[float]:
         self._load()
+
+        # Checks the model's maximum context window
+        # so texts are not longer than the model can handle.
         max_len = self._model.config.max_position_embeddings
+        
         scores = []
         # One text at a time: no padding, so short texts cannot be
         # affected by whatever else is in the batch.
