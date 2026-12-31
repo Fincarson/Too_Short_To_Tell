@@ -10,7 +10,7 @@ The thing is, those tools all get tested on long essays. A lot of what people wr
 
 Some prior work has looked at text length, but it reports AUROC, which is a ranking score. It tells you the detector can sort AI text above human text. It does not tell you how many innocent people get flagged once somebody picks an actual cutoff and ships it.
 
-Turnitin will not score anything under 300 words and does not say why. DetectRL's numbers point to 60 or 80. We want to know which one is closer to right.
+Turnitin will not score anything under 300 words, and we could not find a reason for that number on its page. So we measured the limit ourselves.
 
 ## What we do
 
@@ -35,6 +35,46 @@ That runs on synthetic text, takes about a minute, and writes
 `results/figures/fpr_by_length.png`. Do this before you touch real data, so you
 know your environment works.
 
+### Real data
+
+The demo writes over some files in `results/`. If you ran it, get our real
+results back first:
+
+```bash
+git checkout -- results
+```
+
+One command downloads the dataset and builds all 36,000 rows. No login needed.
+It takes about 240 MB the first time.
+
+```bash
+python -m src.build_dataset --source m4
+```
+
+Then run each detector and the analysis:
+
+```bash
+python -m src.run_detector --detector stylometric
+python -m src.run_detector --detector gltr
+python -m src.run_detector --detector log_rank
+python -m src.run_detector --detector fast_detectgpt
+python -m src.run_detector --detector roberta_ft      # use a GPU for this one
+python -m src.analyze
+```
+
+You don't have to rerun the detectors to check our numbers. Our scores are
+already in `results/scores/`, so building the dataset and running
+`src.analyze` is enough.
+
+The check with three ways of cutting the text is separate:
+
+```bash
+python -m src.build_dataset --source m4 --truncation-check
+python -m src.experiments.truncation_check --detector stylometric
+```
+
+More about the data is in `data/README.md`.
+
 ## How the parts connect
 
 ```
@@ -53,20 +93,20 @@ src/analyze.py                  thresholds, curves, plots
 If you are adding a detector, you only write `score()`. You do not touch the
 corpus, the split, the thresholds or the plots. Read `src/contract.py` first.
 
-## Who is doing what
+## Where things are
 
-| Area | Owner | File |
-|---|---|---|
-| Repo, data pipeline, cutting | | `src/build_dataset.py` |
-| Fast-DetectGPT | | `src/detectors/fast_detectgpt.py` |
-| GLTR and Log-rank | | `src/detectors/gltr.py`, `log_rank.py` |
-| Fine-tuned RoBERTa | | `src/detectors/roberta_ft.py` |
-| Feature based detector | | `src/detectors/stylometric.py` |
-| Metrics, thresholds, figures | | `src/analyze.py` |
+| Area | File |
+|---|---|
+| Repo, data pipeline, cutting | `src/build_dataset.py`, `src/truncate.py` |
+| Fast-DetectGPT | `src/detectors/fast_detectgpt.py` |
+| GLTR and Log-rank | `src/detectors/gltr.py`, `src/detectors/log_rank.py` |
+| Fine-tuned RoBERTa | `src/detectors/roberta_ft.py` |
+| Feature based detector | `src/detectors/stylometric.py` |
+| Metrics, thresholds, figures | `src/analyze.py` |
 
 ## Results
 
-Filled in as we go. Full table lives in `results/fpr_by_length.csv`.
+Full table lives in `results/fpr_by_length.csv`.
 
 | Detector | FPR at 400w | FPR at 100w | FPR at 25w | Safe minimum (FPR <= 5%) | Usable minimum (FPR <= 5% and AUROC >= 0.7) | AUROC < 0.7 at |
 |---|---|---|---|---|---|---|
@@ -80,13 +120,15 @@ Thresholds are picked once on the calib split at 400 words (target FPR 5%) and
 frozen. "Safe minimum" only checks FPR <= 5%. "Usable minimum" also requires
 AUROC >= 0.7, and is the length we recommend.
 
-- Safe minimum alone is misleading: fast_detectgpt, log_rank and stylometric
-  reach 0% FPR on very short text because they stop flagging anything (TPR 0),
-  not because they are accurate. Usable minimum rules that out.
+- Safe minimum alone is misleading. fast_detectgpt and stylometric reach 0% FPR
+  on very short text because they stop flagging anything, so they catch no AI
+  text either. log_rank stays around 3% FPR but only catches 2.7% of AI text at
+  10 words. Usable minimum rules those lengths out.
 - roberta_ft is the clearest failure: FPR rises from 5.3% at 400 words to
   21-27% at 100 words and below, in the same range as the 15.6-30.6% reported
   for commercial tools. It is slightly over target even at 400 words.
 - gltr goes over 5% FPR from 100 words down.
+
 ## Folders
 
 ```
