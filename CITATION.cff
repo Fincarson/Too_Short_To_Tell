@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this code or our results, please cite it like this."
+title: "Too Short to Tell? How Text Length Affects AI Text Detection"
+type: software
+authors:
+  - name: "Fincarson"
+    website: "https://github.com/Fincarson"
+  - name: "faaberling-0st1d"
+    website: "https://github.com/faaberling-0st1d"
+  - name: "AnanDahal"
+    website: "https://github.com/AnanDahal"
+  - name: "BryanGilbert-T"
+    website: "https://github.com/BryanGilbert-T"
+  - name: "machomochi"
+    website: "https://github.com/machomochi"
+  - name: "Claudius559"
+    website: "https://github.com/Claudius559"
+abstract: "We cut the same texts down from 400 to 10 words, run five AI text detectors on them with one fixed cutoff, and find the minimum length where each detector is still usable."
+keywords:
+  - AI text detection
+  - false positive rate
+  - text length
+  - machine learning
+license: MIT
+repository-code: "https://github.com/Fincarson/Too_Short_To_Tell"
+date-released: "2026-12-31"

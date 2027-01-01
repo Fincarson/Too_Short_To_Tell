@@ -171,17 +171,19 @@ Please read `CONTRIBUTING.md` first. It's short, and it has the two rules that w
 
 ## Credits
 
-- [Fincarson](https://github.com/Fincarson)
-- [faaberling-0st1d](https://github.com/faaberling-0st1d)
-- [AnanDahal](https://github.com/AnanDahal)
-- [BryanGilbert-T](https://github.com/BryanGilbert-T)
-- [machomochi](https://github.com/machomochi)
-- [Claudius559](https://github.com/Claudius559)
+Made by our group members:
+
+- [@Fincarson](https://github.com/Fincarson)
+- [@faaberling-0st1d](https://github.com/faaberling-0st1d)
+- [@AnanDahal](https://github.com/AnanDahal)
+- [@BryanGilbert-T](https://github.com/BryanGilbert-T)
+- [@machomochi](https://github.com/machomochi)
+- [@Claudius559](https://github.com/Claudius559)
 
 <br>
 
 ## Check out other projects
 
-Other machine learning projects you might like:
+Check out these projects too!
 
 - [Beyond Beige Babies (ML_Final_project)](https://github.com/yuhsiang1117/ML_Final_project): parents take a photo of a toy or furniture, and it checks if the colors are good for a baby's eyesight
