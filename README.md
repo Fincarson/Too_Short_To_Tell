@@ -1,24 +1,68 @@
 # Too Short To Tell
 
-Checking where AI text detectors stop being reliable on short text, and working out a minimum length you can actually trust them at.
+Can we still trust an AI text detector when the text is really short? We tested five of them to find out, and worked out the minimum length where each one is still usable.
 
-## Why
+<br>
 
-Detectors get used to screen student work and to moderate posts online. They are wrong more often than people assume. A 2026 benchmark put the false positive rate between 15.6% and 30.6% across five popular tools, on writing that no AI touched.
+## Description
 
-The thing is, those tools all get tested on long essays. A lot of what people write online is short. A comment, a reply, a two sentence answer on a discussion board.
+AI text detectors are used to check student work, and they get it wrong more than you'd think. A 2026 study tested five popular tools on academic writing, and they wrongly flagged 15.6% to 30.6% of the human texts.
 
-Some prior work has looked at text length, but it reports AUROC, which is a ranking score. It tells you the detector can sort AI text above human text. It does not tell you how many innocent people get flagged once somebody picks an actual cutoff and ships it.
+And that was on long text, 400 to 600 words. A lot of what people really write is short, like a comment, a reply, or a two-sentence answer for a class. There's less to look at, so it should be even harder.
 
-Turnitin will not score anything under 300 words, and we could not find a reason for that number on its page. So we measured the limit ourselves.
+Other people have looked at text length before, but they mostly report AUROC. That tells us how well a detector ranks AI text above human text. It doesn't tell us how many real people get accused once someone picks a cutoff and starts using it.
+
+Turnitin won't give an AI score under 300 words, but we couldn't find a reason for that number on its page. So we measured the limit ourselves.
+
+<br>
 
 ## What we do
 
-Take human written text. Cut the same text down to 400, 200, 100, 50, 25 and 10 words. Run every detector at every length, using one threshold that we pick once and then freeze. Count how often each one wrongly says AI.
+We take a text and cut it down to 400, 200, 100, 50, 25 and 10 words. Then we run every detector on every length and count how many human texts get called AI.
 
-Because it is the same text at every length, anything that changes is caused by length and nothing else.
+Each detector gets one cutoff. We pick it at 400 words and never change it after that, because that's how people really use these tools. They set it up once, then use it on everything.
 
-## Running it
+Since it's the same text every time, the topic and the writer stay the same, and only the length changes. We used 3,000 human texts and 3,000 AI texts from the M4 dataset.
+
+<br>
+
+## The models
+
+We picked five detectors that work in different ways, so we can see if the problem comes from one method or from short text in general.
+
+### Fast-DetectGPT
+
+It checks how much more likely the text is than what GPT-2 would expect. AI text usually uses more predictable words, so it gets a higher score. It doesn't need any training.
+
+Code: `src/detectors/fast_detectgpt.py`
+
+### GLTR
+
+It asks GPT-2 to guess every next word, then counts how many of the real words are in its top 100 guesses. The more words GPT-2 could guess, the more the text looks like AI. No training needed here either.
+
+Code: `src/detectors/gltr.py`
+
+### Log-rank
+
+It's similar to GLTR, but it looks at the exact rank of every word, not only if it's in the top 100. In "I missed the last bus", if "bus" is GPT-2's second guess, its rank is 2. We take the average log rank and flip the sign, so a higher score means more like AI.
+
+Code: `src/detectors/log_rank.py`
+
+### RoBERTa
+
+This one learns from examples. We took RoBERTa-base and fine-tuned it on our own training texts for 2 epochs. It only ever saw 400-word texts in training.
+
+Code: `src/detectors/roberta_ft.py`
+
+### Stylometric
+
+It doesn't use a language model at all. It looks at nine simple things about the writing style, like average word length, sentence length, punctuation, and how often words repeat. Then a random forest with 200 trees decides.
+
+Code: `src/detectors/stylometric.py`
+
+<br>
+
+## How to Run
 
 ```bash
 git clone https://github.com/Fincarson/Too_Short_To_Tell.git
@@ -31,9 +75,9 @@ python -m src.run_detector --detector stylometric
 python -m src.analyze
 ```
 
-That runs on synthetic text, takes about a minute, and writes
-`results/figures/fpr_by_length.png`. Do this before you touch real data, so you
-know your environment works.
+This runs on fake text, takes about a minute, and saves a plot in
+`results/figures/fpr_by_length.png`. Try this one first, so you know everything
+works before you touch the real data.
 
 ### Real data
 
@@ -44,14 +88,14 @@ results back first:
 git checkout -- results
 ```
 
-One command downloads the dataset and builds all 36,000 rows. No login needed.
-It takes about 240 MB the first time.
+Then this one command downloads the dataset and builds all 36,000 rows. You
+don't need to log in. It's about 240 MB the first time.
 
 ```bash
 python -m src.build_dataset --source m4
 ```
 
-Then run each detector and the analysis:
+After that, run each detector and the analysis:
 
 ```bash
 python -m src.run_detector --detector stylometric
@@ -62,18 +106,20 @@ python -m src.run_detector --detector roberta_ft      # use a GPU for this one
 python -m src.analyze
 ```
 
-You don't have to rerun the detectors to check our numbers. Our scores are
-already in `results/scores/`, so building the dataset and running
-`src.analyze` is enough.
+If you only want to check our numbers, you don't have to run the detectors
+again. Our scores are already in `results/scores/`, so just build the dataset
+and run `src.analyze`.
 
-The check with three ways of cutting the text is separate:
+We also checked if it matters how we cut the text. That one is separate:
 
 ```bash
 python -m src.build_dataset --source m4 --truncation-check
 python -m src.experiments.truncation_check --detector stylometric
 ```
 
-More about the data is in `data/README.md`.
+There's more about the data in `data/README.md`.
+
+<br>
 
 ## How the parts connect
 
@@ -90,23 +136,15 @@ results/scores/<yours>.csv      text_id, length, detector, score
 src/analyze.py                  thresholds, curves, plots
 ```
 
-If you are adding a detector, you only write `score()`. You do not touch the
-corpus, the split, the thresholds or the plots. Read `src/contract.py` first.
+If you want to add your own detector, you only have to write `score()`. You
+don't need to touch the dataset, the split, the cutoffs or the plots. Just read
+`src/contract.py` first.
 
-## Where things are
-
-| Area | File |
-|---|---|
-| Repo, data pipeline, cutting | `src/build_dataset.py`, `src/truncate.py` |
-| Fast-DetectGPT | `src/detectors/fast_detectgpt.py` |
-| GLTR and Log-rank | `src/detectors/gltr.py`, `src/detectors/log_rank.py` |
-| Fine-tuned RoBERTa | `src/detectors/roberta_ft.py` |
-| Feature based detector | `src/detectors/stylometric.py` |
-| Metrics, thresholds, figures | `src/analyze.py` |
+<br>
 
 ## Results
 
-Full table lives in `results/fpr_by_length.csv`.
+The full table is in `results/fpr_by_length.csv`. FPR is the share of human texts that get wrongly flagged as AI.
 
 | Detector | FPR at 400w | FPR at 100w | FPR at 25w | Safe minimum (FPR <= 5%) | Usable minimum (FPR <= 5% and AUROC >= 0.7) | AUROC < 0.7 at |
 |---|---|---|---|---|---|---|
@@ -116,35 +154,34 @@ Full table lives in `results/fpr_by_length.csv`.
 | roberta_ft | 5.3% | 21.3% | 22.4% | none | none | 10 words |
 | stylometric | 4.1% | 0.0% | 0.0% | 10 words | 200 words | 100 words |
 
-Thresholds are picked once on the calib split at 400 words (target FPR 5%) and
-frozen. "Safe minimum" only checks FPR <= 5%. "Usable minimum" also requires
-AUROC >= 0.7, and is the length we recommend.
+"Safe minimum" only checks if the FPR is at most 5%. "Usable minimum" also needs an AUROC of at least 0.7, and that's the one we recommend.
 
-- Safe minimum alone is misleading. fast_detectgpt and stylometric reach 0% FPR
-  on very short text because they stop flagging anything, so they catch no AI
-  text either. log_rank stays around 3% FPR but only catches 2.7% of AI text at
-  10 words. Usable minimum rules those lengths out.
-- roberta_ft is the clearest failure: FPR rises from 5.3% at 400 words to
-  21-27% at 100 words and below, in the same range as the 15.6-30.6% reported
-  for commercial tools. It is slightly over target even at 400 words.
-- gltr goes over 5% FPR from 100 words down.
+- Don't trust the safe minimum alone. Fast-DetectGPT and stylometric get 0% FPR on very short text, but only because they stop flagging anything, so they don't catch any AI text either. Log-rank stays around 3%, but at 10 words it only catches 2.7% of the AI texts.
+- RoBERTa is the worst one for false alarms. It goes from 5.3% at 400 words to between 21% and 27% at 100 words and below. That's more than one in five people getting accused for something they wrote themselves.
+- GLTR goes a bit over 5% from 100 words down.
+- No detector is usable at 25 or 10 words. For text that short, we think a detector should just say "too short to tell".
 
-## Folders
-
-```
-data/        local only, not committed. Rebuild with src/build_dataset.py
-src/
-  contract.py        the two file formats everything uses. Read this first.
-  build_dataset.py   loads text and cuts it to each length
-  split.py           the shared train/calib/test split
-  run_detector.py    runs any detector, handles the file IO
-  analyze.py         thresholds, curves, plots
-  detectors/         one file per detector
-results/     scores and figures. These are committed.
-tests/       checks that the file formats are still correct
-```
+<br>
 
 ## Before you commit anything
 
-Read `CONTRIBUTING.md`. It is two pages and it covers the two rules that will
-break our results if anyone ignores them.
+Please read `CONTRIBUTING.md` first. It's short, and it has the two rules that will break our results if you skip them.
+
+<br>
+
+## Credits
+
+- [Fincarson](https://github.com/Fincarson)
+- [faaberling-0st1d](https://github.com/faaberling-0st1d)
+- [AnanDahal](https://github.com/AnanDahal)
+- [BryanGilbert-T](https://github.com/BryanGilbert-T)
+- [machomochi](https://github.com/machomochi)
+- [Claudius559](https://github.com/Claudius559)
+
+<br>
+
+## Check out other projects
+
+Other machine learning projects you might like:
+
+- [Beyond Beige Babies (ML_Final_project)](https://github.com/yuhsiang1117/ML_Final_project): parents take a photo of a toy or furniture, and it checks if the colors are good for a baby's eyesight
