@@ -188,3 +188,4 @@ Check out these projects too!
 
 - [Beyond Beige Babies](https://github.com/yuhsiang1117/ML_Final_project): parents take a photo of a toy or furniture, and it checks if the colors are good for a baby's eyesight
 - [Real, AI, or Uncertain?](https://github.com/WilbertKennethChen/Real-ai-or-uncertain): checks if a photo or scanned document is real or made by AI, and says "uncertain" when a person should take a look
+- [OOPS](https://github.com/jthiadi/OOPS-ML-Project): a smart lost-and-found that uses cameras to spot items people left behind and match them to their owner
