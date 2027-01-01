@@ -186,6 +186,7 @@ Made by our group members:
 
 Check out these projects too!
 
-- [Beyond Beige Babies](https://github.com/yuhsiang1117/ML_Final_project): parents take a photo of a toy or furniture, and it checks if the colors are good for a baby's eyesight
-- [Real, AI, or Uncertain?](https://github.com/WilbertKennethChen/Real-ai-or-uncertain): checks if a photo or scanned document is real or made by AI, and says "uncertain" when a person should take a look
-- [OOPS](https://github.com/jthiadi/OOPS-ML-Project): a smart lost-and-found that uses cameras to spot items people left behind and match them to their owner
+- [`Beyond Beige Babies`](https://github.com/yuhsiang1117/ML_Final_project) by [@yuhsiang1117](https://github.com/yuhsiang1117): parents take a photo of a toy or furniture, and it checks if the colors are good for a baby's eyesight
+- [`Real, AI, or Uncertain?`](https://github.com/WilbertKennethChen/Real-ai-or-uncertain) by [@WilbertKennethChen](https://github.com/WilbertKennethChen): checks if a photo or scanned document is real or made by AI, and says "uncertain" when a person should take a look
+- [`OOPS`](https://github.com/jthiadi/OOPS-ML-Project) by [@jthiadi](https://github.com/jthiadi): a smart lost-and-found that uses cameras to spot items people left behind and match them to their owner
+- [`Image Captioning With Face Recognition`](https://github.com/kentselwyn/Image-Captioning) by [@kentselwyn](https://github.com/kentselwyn): describes a photo and names the people it recognizes, to help visually impaired people know what is in it
